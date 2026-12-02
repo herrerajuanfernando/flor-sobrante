@@ -8,5 +8,5 @@ const CONFIG = {
   // Confirmado el 30/11: se usan Piso y Procona (opcionales).
   PISO_PROCONA: true,
   // Link de la app de cajas ya publicada
-  URL_CAJAS: 'https://herrerajuanfernando.github.io/cajas-cf/'
+  URL_CAJAS: 'https://cajas-cf.vercel.app/'
 };
