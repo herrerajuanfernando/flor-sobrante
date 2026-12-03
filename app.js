@@ -3,6 +3,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fi = n => new Intl.NumberFormat('es-EC').format(n);
+const rm = n => fi(n) + (Number(n) === 1 ? ' ramo' : ' ramos');
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
@@ -88,7 +89,7 @@ const pestanas = lista => `<div class="tabs">${lista.map(([k, t]) => `<button cl
 /* ---------- Elegir de una lista, con opción de escribir otro ---------- */
 let Q = {};   // texto buscado en cada lista
 const NUM_RAMOS = Array.from({length: 50}, (_, i) => String(i + 1));         // 1 a 50
-const NUM_TALLOS = Array.from({length: 20}, (_, i) => String((i + 1) * 25));  // 25 a 500
+const NUM_TALLOS = Array.from({length: 20}, (_, i) => String((i + 1) * 5));    // tallos por ramo: 5 a 100
 const NUM_LARGOS = [...new Set(CATALOGOS.longitudes.concat(Array.from({length: 11}, (_, i) => String(85 + i))))].sort((a, b) => a - b);   // los de la finca + del 85 al 95
 const NUMERICOS = ['ramos', 'tallos', 'largo'];   // en estos, lo escrito se guarda aunque no esté en la lista
 const listaDe = campo => ({tinte: CATALOGOS.tintes, gramaje: CATALOGOS.gramajes, empaque: CATALOGOS.empaques, cliente_pedido: leer('clientes', []),
@@ -117,6 +118,7 @@ function elegir(campo, valor) {
   if (e) { e.value = valor; e.blur(); }
   $('#op_' + campo)?.classList.add('oculto'); marcarDesp(campo);
   if ($('#jd')) $('#jd').innerHTML = lineaJD();
+  if ($('#tot_prod')) $('#tot_prod').innerHTML = lineaTotal();
   revisarBoton();
 }
 /* al tocar una opción la casilla no debe perder el foco antes de tiempo */
@@ -136,6 +138,7 @@ document.addEventListener('focusout', ev => {
   ev.target.value = objActual()[campo] || '';    // lo escrito y no elegido no se guarda
   $('#op_' + campo)?.classList.add('oculto'); marcarDesp(campo);
   if ($('#jd')) $('#jd').innerHTML = lineaJD();
+  if ($('#tot_prod')) $('#tot_prod').innerHTML = lineaTotal();
   revisarBoton();
 });
 
@@ -168,16 +171,21 @@ function render() {
 }
 
 /* ----- Ingreso ----- */
-const formNuevo = () => ({coche: '', variedad: CONFIG.VARIEDAD_DEFECTO, largo: CONFIG.LARGO_DEFECTO, tinte: '', gramaje: '', empaque: '', cliente_pedido: '', libre: {}, ramos: '', banda_origen: '', tallos: '', motivo: '', obs: '', lleno: {}, sel: {}});
+const formNuevo = () => ({coche: '', variedad: CONFIG.VARIEDAD_DEFECTO, largo: CONFIG.LARGO_DEFECTO, tinte: '', gramaje: '', empaque: '', cliente_pedido: '', libre: {}, ramos: '', banda_origen: '', tallos: '', obs: '', lleno: {}, sel: {}});
 /* El coche que se está llenando se guarda en el celular: no se pierde si se cierra la app. */
 const borrador = () => Object.assign(formNuevo(), leer('borrador_' + S.finca, {}));
 const guardarBorrador = () => { if (F && S.finca && S.modulo === 'ing') escribir('borrador_' + S.finca, F); };
 /* Datos de flor que se copian en cada procona tocada */
-const CAMPOS_FLOR = ['variedad', 'largo', 'tinte', 'gramaje', 'empaque', 'cliente_pedido', 'ramos', 'tallos', 'banda_origen', 'motivo', 'obs'];
+const CAMPOS_FLOR = ['variedad', 'largo', 'tinte', 'gramaje', 'empaque', 'cliente_pedido', 'ramos', 'tallos', 'banda_origen', 'obs'];
 const filtrar = (lista, q) => { q = q.trim().toLowerCase(); return q ? lista.filter(t => t.toLowerCase().includes(q)) : lista; };
-const faltaFlor = () => [['variedad', 'variedad'], ['largo', 'largo'], ['tinte', 'tinte'], ['tallos', 'tallos'], ['banda_origen', 'banda de origen'], ['motivo', 'de dónde viene']]
-  .filter(([k]) => !String(F[k]).trim() || (k === 'tallos' && !(Number(F[k]) > 0))).map(([, t]) => t);
+const faltaFlor = () => [['variedad', 'variedad'], ['largo', 'largo'], ['tinte', 'tinte'], ['ramos', 'ramos por procona'], ['tallos', 'tallos por ramo'], ['banda_origen', 'banda de origen']]
+  .filter(([k]) => !String(F[k]).trim() || ((k === 'tallos' || k === 'ramos') && !(Number(F[k]) > 0))).map(([, t]) => t);
+/* Cada procona lleva R ramos y cada ramo T tallos: tallos de la procona = R × T */
+const lineaTotal = () => { const r = Number(F.ramos), t = Number(F.tallos);
+  return r > 0 && t > 0 ? `Cada procona: <b>${rm(r)} × ${fi(t)} tallos = ${fi(r * t)} tallos</b>` : 'Elija los ramos de cada procona y los tallos de cada ramo'; };
 const llenas = () => Object.keys(F.lleno);
+const totales = () => llenas().reduce((a, n) => { const l = F.lleno[n]; a.ramos += Number(l.ramos) || 0; a.tallos += Number(l.tallos); return a; }, {ramos: 0, tallos: 0});
+const textoTotal = () => { const t = totales(); return `${t.ramos ? rm(t.ramos) + ' · ' : ''}${fi(t.tallos)} tallos`; };
 const pisoDe = n => Number(n) >= 10 ? 'Superior' : 'Inferior';
 
 const lineaJD = () => `JD ${Logica.juliano(ymd(new Date()))} · ${new Date().getFullYear()} · ${esc(F.variedad || 'sin variedad')} · ${esc(F.largo || '—')} cm`;
@@ -206,11 +214,11 @@ function dibujoCoche() {
 }
 function dibujoAgregar() {
   const ks = elegidas(), grupo = {};
-  llenas().forEach(n => { const l = F.lleno[n], c = l.tinte + '|' + l.tallos; (grupo[c] = grupo[c] || []).push(n); });
+  llenas().forEach(n => { const l = F.lleno[n], c = l.tinte + '|' + l.ramos + '|' + l.tallos; (grupo[c] = grupo[c] || []).push(n); });
   const resumen = Object.entries(grupo).map(([c, ns]) => { const l = F.lleno[ns[0]];
-    return `<li><span class="info"><b>${esc(l.tinte)}</b> · ${esc(l.variedad)}<br><span class="s">proconas ${ns.sort((a, b) => a - b).join(', ')} · ${fi(l.tallos)} tallos cada una</span></span><span class="tag ok">${fi(ns.length * Number(l.tallos))} tallos</span></li>`; }).join('');
+    return `<li><span class="info"><b>${esc(l.tinte)}</b> · ${esc(l.variedad)}<br><span class="s">proconas ${ns.sort((a, b) => a - b).join(', ')} · ${Number(l.ramos) ? `${rm(l.ramos)} × ${fi(l.tpr || Math.round(l.tallos / l.ramos))} tallos c/u` : `${fi(l.tallos)} tallos c/u`}</span></span><span class="tag ok">${Number(l.ramos) ? rm(ns.length * Number(l.ramos)) + ' · ' : ''}${fi(ns.length * Number(l.tallos))} tallos</span></li>`; }).join('');
   return `<button type="button" class="btn" data-a="agregar" ${ks.length ? '' : 'disabled'}>${ks.length ? `2 · Agregar ${ks.length === 1 ? 'la procona' : 'las proconas'} ${ks.join(', ')} al coche` : '2 · Elija proconas arriba para agregarlas'}</button>
-    ${resumen ? `<div class="card" style="margin-top:12px"><label class="t" style="margin-top:0">Ya agregado al coche</label><ul class="lista">${resumen}</ul><button type="button" class="btn sec" data-a="vaciar">Quitar todo lo agregado</button></div>` : ''}`;
+    ${resumen ? `<div class="card" style="margin-top:12px"><label class="t" style="margin-top:0">Ya agregado al coche</label><ul class="lista">${resumen}</ul><p class="pequeno" style="margin-top:8px"><b>Total del coche: ${textoTotal()}</b></p><button type="button" class="btn sec" data-a="vaciar">Quitar todo lo agregado</button></div>` : ''}`;
 }
 const pintarCoche = () => { const e = $('#coche_dib'); if (e && F) { e.innerHTML = dibujoCoche(); const g = $('#agregar_dib'); if (g) g.innerHTML = dibujoAgregar(); revisarBoton(); } };
 async function traerOcupadas() {
@@ -240,9 +248,9 @@ function vIngreso() {
       <label class="t">Gramaje (opcional)</label>${combo(F, 'gramaje', 'Escriba o elija el gramaje')}
       <label class="t">Empaque (opcional)</label>${combo(F, 'empaque', 'Escriba o elija el empaque')}
       <label class="t">Banda de origen</label>${combo(F, 'banda_origen', 'Escriba o elija la banda')}
-      <label class="t">Ramos en cada procona (opcional)</label>${combo(F, 'ramos', 'Elija o escriba los ramos')}
-      <label class="t">Tallos en cada procona</label>${combo(F, 'tallos', 'Elija o escriba los tallos')}
-      <label class="t">¿De dónde viene?</label>${combo(F, 'motivo', 'Toque para elegir')}
+      <label class="t">Ramos en cada procona</label>${combo(F, 'ramos', 'Elija o escriba los ramos')}
+      <label class="t">Tallos en cada ramo</label>${combo(F, 'tallos', 'Elija o escriba los tallos de un ramo')}
+      <p class="pequeno" id="tot_prod" style="background:#eef5f0;border-radius:10px;padding:10px;margin-top:10px">${lineaTotal()}</p>
       <label class="t">Observaciones (opcional)</label><input data-f="obs" placeholder="Ej. pedido 4521 cancelado" value="${esc(F.obs)}"></div>
     <div id="agregar_dib">${dibujoAgregar()}</div>
     <p class="paso2">3 · Cuando termine, suba el coche</p>
@@ -254,11 +262,11 @@ function vIngreso() {
 }
 function revisarBoton() {
   const b = $('#enviar'); if (!b || !$('#fingreso')) return;
-  const k = llenas().length, total = llenas().reduce((s, n) => s + Number(F.lleno[n].tallos), 0);
+  const k = llenas().length;
   const conFlor = new Set(llenas().concat(Object.keys(ocupadas()))).size;
   b.textContent = !k ? 'Aún no hay proconas agregadas al coche'
-    : conFlor >= 18 ? `Subir coche completo · ${fi(total)} tallos`
-    : `Subir semi lleno · ${k} ${k === 1 ? 'procona' : 'proconas'} · ${fi(total)} tallos`;
+    : conFlor >= 18 ? `Subir coche completo · ${textoTotal()}`
+    : `Subir semi lleno · ${k} ${k === 1 ? 'procona' : 'proconas'} · ${textoTotal()}`;
   b.disabled = !k || !String(F.coche).trim();
   guardarBorrador();
 }
@@ -269,10 +277,11 @@ function agregarElegidas() {
   if (!String(F.coche).trim()) return toast('Escriba primero el número de coche', 'warn');
   const falta = faltaFlor();
   if (falta.length) return toast('Falta: ' + falta.join(', '), 'warn');
-  ns.forEach(n => { F.lleno[n] = Object.fromEntries(CAMPOS_FLOR.map(c => [c, F[c]])); });
+  const R = Number(F.ramos), T = Number(F.tallos);
+  ns.forEach(n => { F.lleno[n] = Object.assign(Object.fromEntries(CAMPOS_FLOR.map(c => [c, F[c]])), {ramos: R, tpr: T, tallos: R * T}); });
   F.sel = {};
   Object.assign(F, {tinte: '', gramaje: '', empaque: '', ramos: '', tallos: '', obs: ''});   // el siguiente producto parte limpio
-  toast(`Agregadas ${ns.length} ${ns.length === 1 ? 'procona' : 'proconas'} al coche`, 'ok');
+  toast(`Agregadas ${ns.length} ${ns.length === 1 ? 'procona' : 'proconas'}: ${rm(ns.length * R)} · ${fi(ns.length * R * T)} tallos`, 'ok');
   guardarBorrador(); redibujarIngreso();
   $('#coche_dib')?.scrollIntoView({block: 'start'});
 }
@@ -284,8 +293,8 @@ function redibujarIngreso() {
 }
 
 function listaMovimientos(movs, pendientes) {
-  const filas = pendientes.map(p => `<li><span class="info"><b>${fi(p.tallos)}</b> · coche ${esc(p.coche)}${p.procona ? ' · P' + esc(p.procona) : ''} · ${esc(p.tinte)}</span><span class="tag">Sin enviar</span></li>`)
-    .concat(movs.map(m => `<li><span class="info"><b>${m.tipo === 'EGRESO' ? '−' : '+'}${fi(m.tallos)}</b> · coche ${esc(m.coche)}${m.procona ? ' · P' + esc(m.procona) : ''} · ${esc(m.tinte)}<br><span class="s">${esc(String(m.ts_servidor).slice(11, 16))} · ${esc(m.responsable)}${m.destino ? ' · ' + esc(m.destino) : ''}${m.cliente_pedido ? ' · ' + esc(m.cliente_pedido) : ''}${m.estado === 'RECHAZADO' ? ' · ' + esc(m.obs) : ''}</span></span>
+  const filas = pendientes.map(p => `<li><span class="info"><b>${p.ramos ? rm(p.ramos) + ' · ' : ''}${fi(p.tallos)} tallos</b> · coche ${esc(p.coche)}${p.procona ? ' · P' + esc(p.procona) : ''} · ${esc(p.tinte)}</span><span class="tag">Sin enviar</span></li>`)
+    .concat(movs.map(m => `<li><span class="info"><b>${m.tipo === 'EGRESO' ? '−' : '+'}${m.ramos ? rm(m.ramos) + ' · ' : ''}${fi(m.tallos)} tallos</b> · coche ${esc(m.coche)}${m.procona ? ' · P' + esc(m.procona) : ''} · ${esc(m.tinte)}<br><span class="s">${esc(String(m.ts_servidor).slice(11, 16))} · ${esc(m.responsable)}${m.destino ? ' · ' + esc(m.destino) : ''}${m.cliente_pedido ? ' · ' + esc(m.cliente_pedido) : ''}${m.estado === 'RECHAZADO' ? ' · ' + esc(m.obs) : ''}</span></span>
       ${S.modulo === 'cf' && m.tipo === 'EGRESO' && m.estado !== 'ANULADO' ? `<button class="btn sec peq" data-a="anularEgreso" data-v="${esc(m.op_id)}">Anular</button>` : ''}
       <span class="tag ${m.estado === 'ACEPTADO' ? 'ok' : ''}">${esc(m.tipo === 'EGRESO' && m.estado !== 'ANULADO' ? 'Egreso' : m.estado)}</span></li>`));
   return filas.length ? `<ul class="lista">${filas.join('')}</ul>` : '<div class="empty">Sin movimientos hoy</div>';
@@ -308,7 +317,7 @@ function tablaInventario(inv, filtro) {
   const t = k => l.reduce((s, x) => s + x[k], 0);
   return `<div class="kpis"><div class="kpi"><small>Tallos</small><b>${fi(t('tallos'))}</b></div><div class="kpi warn"><small>Por vencer (2 días)</small><b>${fi(t('porVencer'))}</b></div><div class="kpi bad"><small>Vencidos (3+)</small><b>${fi(t('vencidos'))}</b></div></div>
     <div class="tw"><table><thead><tr><th>Coche</th><th>Tinte</th><th>Gramaje</th><th class="n">Tallos</th><th class="n">Días</th></tr></thead><tbody>
-    ${l.map(x => `<tr><td>${esc(x.coche)}<br><span class="pequeno">${posicion(x)}</span></td><td>${esc(x.tinte)}<br><span class="pequeno">${esc(x.variedad)} · ${esc(x.largo)}</span></td><td>${esc(x.gramaje) || '—'}</td><td class="n">${fi(x.tallos)}</td><td class="n"><span class="tag ${x.dias >= 3 ? '' : 'ok'}">${x.dias}</span></td></tr>`).join('')}
+    ${l.map(x => `<tr><td>${esc(x.coche)}<br><span class="pequeno">${posicion(x)}</span></td><td>${esc(x.tinte)}<br><span class="pequeno">${esc(x.variedad)} · ${esc(x.largo)}</span></td><td>${esc(x.gramaje) || '—'}</td><td class="n">${x.ramos ? rm(x.ramos) + '<br>' : ''}${fi(x.tallos)}</td><td class="n"><span class="tag ${x.dias >= 3 ? '' : 'ok'}">${x.dias}</span></td></tr>`).join('')}
     <tr class="tot"><td colspan="3">Total</td><td class="n">${fi(t('tallos'))}</td><td></td></tr></tbody></table></div>`;
 }
 async function traer(accion, campo) {
@@ -345,17 +354,17 @@ async function pintarPorRevisar() {
   if (mia !== CARGA) return;
   const l = r.ok ? r.lotes : [];
   const tarjeta = x => `<div class="card">
-    <h3>Coche ${esc(x.coche)} ${posicion(x)} · ${esc(x.tinte)} · ${fi(x.tallos)} tallos</h3>
-    <p class="pequeno">${x.cliente_pedido ? 'Cliente: ' + esc(x.cliente_pedido) + '<br>' : ''}${esc(x.variedad)} ${esc(x.largo)} cm · gramaje ${esc(x.gramaje) || '—'} · ${esc(x.empaque) || 'sin empaque'} · ${x.ramos || '—'} ramos<br>Banda ${esc(x.banda_origen)} · ${esc(x.motivo)} · ${esc(x.responsable)} · ${esc(String(x.ts_servidor).slice(0, 16))}${x.obs ? '<br>' + esc(x.obs) : ''}</p>
-    <div class="fila"><button class="btn" data-a="aceptar" data-v="${esc(x.id)}">Aceptar</button><button class="btn sec" data-a="pedirRechazo">Rechazar</button></div>
+    <h3>Coche ${esc(x.coche)} ${posicion(x)} · ${esc(x.tinte)} · ${x.ramos ? rm(x.ramos) + ' · ' : ''}${fi(x.tallos)} tallos</h3>
+    <p class="pequeno">${x.cliente_pedido ? 'Cliente: ' + esc(x.cliente_pedido) + '<br>' : ''}${esc(x.variedad)} ${esc(x.largo)} cm · gramaje ${esc(x.gramaje) || '—'} · ${esc(x.empaque) || 'sin empaque'}${x.ramos ? ' · ' + fi(Math.round(x.tallos / x.ramos)) + ' tallos por ramo' : ''}<br>Banda ${esc(x.banda_origen)} · ${x.motivo && x.motivo !== 'Sobrante' ? esc(x.motivo) + ' · ' : ''}${esc(x.responsable)} · ${esc(String(x.ts_servidor).slice(0, 16))}${x.obs ? '<br>' + esc(x.obs) : ''}</p>
+    <div class="fila"><button class="btn" data-a="aceptar" data-v="${esc(x.id)}" data-info="${x.ramos ? rm(x.ramos) + ' · ' : ''}${fi(x.tallos)} tallos">Aceptar</button><button class="btn sec" data-a="pedirRechazo">Rechazar</button></div>
     <div class="oculto rechazo"><label class="t">¿Por qué se rechaza?</label><input placeholder="Ej. conteo no coincide">
       <button class="btn" data-a="rechazar" data-v="${esc(x.id)}">Confirmar rechazo</button></div></div>`;
   const coches = {};
   l.forEach(x => (coches[x.coche] = coches[x.coche] || []).push(x));
   const bloque = ([coche, lotes]) => {
     lotes.sort((a, b) => Number(a.procona) - Number(b.procona));
-    const total = lotes.reduce((s, x) => s + Number(x.tallos), 0);
-    return (lotes.length > 1 ? `<div class="card"><h3>Coche ${esc(coche)} · ${lotes.length} por aceptar · ${fi(total)} tallos</h3>
+    const total = lotes.reduce((s, x) => s + Number(x.tallos), 0), ramosT = lotes.reduce((s, x) => s + (Number(x.ramos) || 0), 0);
+    return (lotes.length > 1 ? `<div class="card"><h3>Coche ${esc(coche)} · ${lotes.length} por aceptar · ${ramosT ? rm(ramosT) + ' · ' : ''}${fi(total)} tallos</h3>
       <button class="btn" data-a="aceptarCoche" data-v="${esc(coche)}">Aceptar todo el coche ${esc(coche)}</button></div>` : '') + lotes.map(tarjeta).join('');
   };
   $('#cont').innerHTML = avisoCopia(r, 'porAceptar') + (l.length ? Object.entries(coches).map(bloque).join('')
@@ -380,12 +389,17 @@ async function pintarEgreso() {
   E = E || {coche: '', cant: {}, banda_destino: '', destino: '', cliente_pedido: '', obs: '', libre: {}};
   dibujarEgreso();
 }
-const quedan = (c, hay) => Number(c) > hay ? 'Sin stock suficiente' : Number(c) > 0 ? `Sacar ${fi(Number(c))} · quedan ${fi(hay - Number(c))}` : 'No sale nada';
-const pasoDe = n => n >= 100 ? 10 : n >= 20 ? 5 : 1;
+/* Si el inventario trae ramos (tpr = tallos por ramo) se saca en ramos; si no (datos viejos), en tallos. */
+const enRamos = g => Number(g.tpr) > 0 && Number(g.ramos) > 0;
+const hayDe = g => enRamos(g) ? g.ramos : g.tallos;
+const aTallos = (g, c) => { c = Number(c) || 0; return enRamos(g) ? (c >= g.ramos ? g.tallos : Math.min(g.tallos, c * g.tpr)) : c; };
+const quedan = (c, g) => { c = Number(c) || 0; const hay = hayDe(g);
+  return c > hay ? 'Sin stock suficiente' : c > 0 ? `Sacar ${enRamos(g) ? rm(c) : fi(c) + ' tallos'}${enRamos(g) ? ' (' + fi(aTallos(g, c)) + ' tallos)' : ''} · quedan ${enRamos(g) ? rm(hay - c) : fi(hay - c) + ' tallos'}` : 'No sale nada'; };
+const pasoDe = g => enRamos(g) ? 1 : g.tallos >= 100 ? 10 : g.tallos >= 20 ? 5 : 1;
 const colorQuedan = t => t.startsWith('Sin') ? '' : 'style="color:#4a5a52"';
 function poner(i, n, quien) {
   E.cant[i] = n ? String(n) : '';
-  const hay = grupos()[i].tallos, t = quedan(E.cant[i], hay);
+  const t = quedan(E.cant[i], grupos()[i]);
   document.querySelectorAll(`[data-cant="${i}"]`).forEach(x => { if (x !== quien) x.value = E.cant[i] || (x.type === 'range' ? 0 : ''); });
   const m = document.querySelector(`[data-stock="${i}"]`);
   m.textContent = t; m.style.color = t.startsWith('Sin') ? '' : '#4a5a52';
@@ -396,10 +410,10 @@ function dibujarEgreso() {
   const coches = [...new Set((CACHE.inventario || []).map(x => String(x.coche)))];
   if (!coches.length) { $('#cont').innerHTML = '<div class="empty">No hay flor aceptada para egresar</div>'; return; }
   $('#cont').innerHTML = `<form class="card" id="fegreso"><label class="t">¿De qué coche sale?</label>${chips('coche_eg', coches, E.coche)}
-    ${E.coche ? grupos().map((g, i) => `<div class="proc"><label class="t">${esc(g.tinte)} <span class="tag ok">${fi(g.tallos)} disponibles</span> <span class="pequeno">${posicion(g)} ${esc(g.variedad)} · ${esc(g.gramaje) || 'sin gramaje'} · ${g.dias} días</span></label>
-      <div class="paso"><button type="button" class="btn sec" data-a="paso" data-v="${i}" data-d="-${pasoDe(g.tallos)}">−</button><input data-cant="${i}" inputmode="numeric" placeholder="0" value="${E.cant[i] || ''}"><button type="button" class="btn sec" data-a="paso" data-v="${i}" data-d="${pasoDe(g.tallos)}">+</button></div>
-      <input type="range" class="barra" data-cant="${i}" min="0" max="${g.tallos}" step="1" value="${Math.min(Number(E.cant[i] || 0), g.tallos)}">
-      <div class="pie"><span class="err" data-stock="${i}" ${colorQuedan(quedan(E.cant[i], g.tallos))}>${quedan(E.cant[i], g.tallos)}</span><span><button type="button" class="btn sec peq" data-a="cero" data-v="${i}">Nada</button> <button type="button" class="btn sec peq" data-a="todo" data-v="${i}">Todo</button></span></div></div>`).join('') : ''}
+    ${E.coche ? grupos().map((g, i) => `<div class="proc"><label class="t">${esc(g.tinte)} <span class="tag ok">${enRamos(g) ? rm(hayDe(g)) : fi(hayDe(g)) + ' tallos'} ${hayDe(g) === 1 ? 'disponible' : 'disponibles'}</span> <span class="pequeno">${posicion(g)} ${enRamos(g) ? fi(g.tallos) + ' tallos · ' : ''}${esc(g.variedad)} · ${esc(g.gramaje) || 'sin gramaje'} · ${g.dias} días</span></label>
+      <div class="paso"><button type="button" class="btn sec" data-a="paso" data-v="${i}" data-d="-${pasoDe(g)}">−</button><input data-cant="${i}" inputmode="numeric" placeholder="0" value="${E.cant[i] || ''}"><button type="button" class="btn sec" data-a="paso" data-v="${i}" data-d="${pasoDe(g)}">+</button></div>
+      <input type="range" class="barra" data-cant="${i}" min="0" max="${hayDe(g)}" step="1" value="${Math.min(Number(E.cant[i] || 0), hayDe(g))}">
+      <div class="pie"><span class="err" data-stock="${i}" ${colorQuedan(quedan(E.cant[i], g))}>${quedan(E.cant[i], g)}</span><span><button type="button" class="btn sec peq" data-a="cero" data-v="${i}">Nada</button> <button type="button" class="btn sec peq" data-a="todo" data-v="${i}">Todo</button></span></div></div>`).join('') : ''}
     <label class="t">Banda de destino</label>${combo(E, 'banda_destino', 'Escriba o elija la banda')}
     <label class="t">¿A dónde va?</label>${conOtro(E, 'destino', DESTINOS)}
     <label class="t">Cliente (opcional)</label>${combo(E, 'cliente_pedido', '🔍 Escriba el cliente')}
@@ -471,19 +485,19 @@ document.addEventListener('click', async ev => {
     const lotes = (CACHE.porAceptar || []).filter(x => String(x.coche) === v);
     if (!lotes.length || !confirm(`¿Aceptar los ${lotes.length} ingresos del coche ${v}?`)) return;
     document.querySelectorAll('#cont button').forEach(x => { x.disabled = true; });
-    let n = 0, error = '';
+    let n = 0, error = '', rT = 0, tT = 0;
     for (const x of lotes) {
       b.textContent = `Aceptando ${n + 1} de ${lotes.length}…`;
       const r = await api(conSesion({accion: 'aceptar', id: x.id}));
       if (!r.ok) { error = r.error; break; }
-      n++;
+      n++; rT += Number(x.ramos) || 0; tT += Number(x.tallos);
     }
-    toast(error ? `Se aceptaron ${n} de ${lotes.length}. ${error}` : `Coche ${v} aceptado`, error ? 'bad' : 'ok');
+    toast(error ? `Se aceptaron ${n} de ${lotes.length}. ${error}` : `Coche ${v} aceptado: ${rT ? rm(rT) + ' · ' : ''}${fi(tT)} tallos`, error ? 'bad' : 'ok');
     if (S.modulo === 'cf' && S.tab === 'aceptar') render();
   }
-  else if (a === 'paso') { const hay = grupos()[v].tallos; poner(v, Math.max(0, Math.min(hay, Number(E.cant[v] || 0) + Number(b.dataset.d)))); }
+  else if (a === 'paso') { const hay = hayDe(grupos()[v]); poner(v, Math.max(0, Math.min(hay, Number(E.cant[v] || 0) + Number(b.dataset.d)))); }
   else if (a === 'cero') poner(v, 0);
-  else if (a === 'todo') poner(v, grupos()[v].tallos);
+  else if (a === 'todo') poner(v, hayDe(grupos()[v]));
   else if (a === 'refrescar') render();
   else if (a === 'instalar' && instalador) instalador.prompt();
   else if (a === 'reintentar') { b.disabled = true; await mandarEgreso(egresoPendiente()); }
@@ -503,7 +517,7 @@ document.addEventListener('click', async ev => {
     }
     b.disabled = true;
     const r = await api(conSesion(extra));
-    toast(r.ok ? (a === 'aceptar' ? 'Aceptado' : 'Rechazado') : r.error, r.ok ? 'ok' : 'bad');
+    toast(r.ok ? (a === 'aceptar' ? 'Aceptado: ' + (b.dataset.info || '') : 'Rechazado') : r.error, r.ok ? 'ok' : 'bad');
     if (S.modulo === 'cf' && S.tab === 'aceptar') render();
   }
 });
@@ -513,6 +527,7 @@ document.addEventListener('input', ev => {
   if (t.id === 'nombre') S.nombre = t.value;
   else if (t.dataset.combo) {
     if (NUMERICOS.includes(t.dataset.combo)) objActual()[t.dataset.combo] = t.value.replace(/\D/g, '').replace(/^0+/, '');
+    if ($('#tot_prod')) $('#tot_prod').innerHTML = lineaTotal();
     abrirOpciones(t.dataset.combo, t.value);
   }
   else if (t.dataset.libre) { (S.modulo === 'cf' ? E : F)[t.dataset.libre] = t.value.trim(); revisarBoton(); }
@@ -559,19 +574,19 @@ document.addEventListener('submit', async ev => {
     const pedidos = numeros.map(n => {
       const d = F.lleno[n];
       return Object.assign({}, d, {accion: 'ingresar', op_id: nuevoId(), finca: S.finca, responsable: S.nombre, coche, procona: String(n), piso: pisoDe(n),
-        tallos: Number(d.tallos), ramos: d.ramos ? Number(d.ramos) : '', fecha_ingreso: ymd(ahora), ts_celular: ahora.toISOString()});
+        tallos: Number(d.tallos), ramos: Number(d.ramos) || '', motivo: 'Sobrante', fecha_ingreso: ymd(ahora), ts_celular: ahora.toISOString()});
     });
     if (!escribir('cola', cola().concat(pedidos))) return;
-    toast(`Guardado: coche ${coche}, ${pedidos.length} proconas, ${fi(pedidos.reduce((s, p) => s + p.tallos, 0))} tallos`, 'ok');
+    toast(`Guardado: coche ${coche}, ${pedidos.length} proconas, ${fi(pedidos.reduce((s, p) => s + (Number(p.ramos) || 0), 0))} ramos, ${fi(pedidos.reduce((s, p) => s + p.tallos, 0))} tallos`, 'ok');
     Q = {}; F = Object.assign(formNuevo(), {variedad: F.variedad, largo: F.largo, banda_origen: F.banda_origen, cliente_pedido: F.cliente_pedido});
     guardarBorrador();
     redibujarIngreso(); scrollTo(0, 0);
     enviarCola();
   } else if (ev.target.id === 'fegreso') {
     const g = grupos();
-    const items = g.map((x, i) => ({coche: x.coche, piso: x.piso, procona: x.procona, variedad: x.variedad, largo: x.largo, tinte: x.tinte, gramaje: x.gramaje, tallos: Number(E.cant[i] || 0), hay: x.tallos})).filter(x => x.tallos > 0);
+    const items = g.map((x, i) => ({coche: x.coche, piso: x.piso, procona: x.procona, variedad: x.variedad, largo: x.largo, tinte: x.tinte, gramaje: x.gramaje, tallos: aTallos(x, E.cant[i]), hay: x.tallos})).filter(x => x.tallos > 0);
     if (!E.coche) return err('Elige el coche');
-    if (!items.length) return err('Escribe cuántos tallos salen');
+    if (!items.length) return err('Escriba cuántos ramos salen');
     if (items.some(x => x.tallos > x.hay)) return err('Sin stock suficiente');
     if (!E.destino) return err('Elige a dónde va');
     const p = {accion: 'egresar', op_id: nuevoId(), finca: S.finca, responsable: S.nombre, destino: E.destino, banda_destino: E.banda_destino, cliente_pedido: E.cliente_pedido, obs: E.obs, ts_celular: new Date().toISOString(), items: items.map(({hay, ...x}) => x)};

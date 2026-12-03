@@ -1,6 +1,6 @@
 // Copia local para abrir sin señal. Primero la red (sin caché HTTP) y, si falla, la copia guardada.
 const PREFIJO = 'flor-sobrante-';          // solo borra sus propias cachés
-const CACHE = PREFIJO + 'v21';
+const CACHE = PREFIJO + 'v22';
 const ARCHIVOS = ['./', './index.html', './estilos.css', './config.js', './catalogos.js', './logica.js', './app.js', './logo.png',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 

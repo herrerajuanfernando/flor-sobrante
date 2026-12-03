@@ -41,11 +41,17 @@ var Logica = (function () {
     lotes(filas).forEach(function (l) {
       var f = l.fila; if (f.finca !== finca) return;
       var k = clave(f), d = dias(f.fecha_ingreso, hoy);
-      var x = g[k] || (g[k] = {coche: f.coche, piso: f.piso || '', procona: f.procona || '', variedad: f.variedad, largo: f.largo, tinte: f.tinte, gramaje: f.gramaje, tallos: 0, dias: d, porVencer: 0, vencidos: 0});
+      var x = g[k] || (g[k] = {coche: f.coche, piso: f.piso || '', procona: f.procona || '', variedad: f.variedad, largo: f.largo, tinte: f.tinte, gramaje: f.gramaje, tallos: 0, ramos: 0, tpr: 0, dias: d, porVencer: 0, vencidos: 0, _r: 0, _sin: 0});
       x.tallos += l.saldo; x.dias = Math.max(x.dias, d);
+      var tpr = Number(f.ramos) > 0 && Number(f.tallos) > 0 ? Number(f.tallos) / Number(f.ramos) : 0;   // tallos por ramo de ese ingreso
+      if (tpr) x._r += l.saldo / tpr; else x._sin += l.saldo;
       if (d >= DIAS_VENCIDO) x.vencidos += l.saldo; else if (d === DIAS_POR_VENCER) x.porVencer += l.saldo;
     });
-    return Object.keys(g).map(function (k) { return g[k]; })
+    return Object.keys(g).map(function (k) {
+      var x = g[k];
+      if (!x._sin && x._r > 0) { x.ramos = Math.ceil(x._r - 1e-9); x.tpr = Math.round(x.tallos / x.ramos) || 1; }   // solo si todos los ingresos traen ramos
+      delete x._r; delete x._sin; return x;
+    })
       .sort(function (a, b) { return String(a.coche).localeCompare(String(b.coche), 'es', {numeric: true}) || a.tinte.localeCompare(b.tinte); });
   }
 
