@@ -393,16 +393,16 @@ async function pintarEgreso() {
 const enRamos = g => Number(g.tpr) > 0 && Number(g.ramos) > 0;
 const hayDe = g => enRamos(g) ? g.ramos : g.tallos;
 const aTallos = (g, c) => { c = Number(c) || 0; return enRamos(g) ? (c >= g.ramos ? g.tallos : Math.min(g.tallos, c * g.tpr)) : c; };
-const quedan = (c, g) => { c = Number(c) || 0; const hay = hayDe(g);
-  return c > hay ? 'Sin stock suficiente' : c > 0 ? `Sacar ${enRamos(g) ? rm(c) : fi(c) + ' tallos'}${enRamos(g) ? ' (' + fi(aTallos(g, c)) + ' tallos)' : ''} · quedan ${enRamos(g) ? rm(hay - c) : fi(hay - c) + ' tallos'}` : 'No sale nada'; };
+const quedan = (c, g) => { c = Number(c) || 0; const hay = hayDe(g), r = enRamos(g), u = n => r ? rm(n) : fi(n) + (n === 1 ? ' tallo' : ' tallos');
+  return c > hay ? 'No alcanza: solo hay ' + u(hay) : c > 0 ? `Sale ${u(c)}${r ? ' (' + fi(aTallos(g, c)) + ' tallos)' : ''} · queda${hay - c === 1 ? '' : 'n'} ${hay - c}` : 'No sale nada de esta procona'; };
 const pasoDe = g => enRamos(g) ? 1 : g.tallos >= 100 ? 10 : g.tallos >= 20 ? 5 : 1;
-const colorQuedan = t => t.startsWith('Sin') ? '' : 'style="color:#4a5a52"';
+const colorQuedan = t => t.startsWith('No alcanza') ? '' : 'style="color:#4a5a52"';
 function poner(i, n, quien) {
   E.cant[i] = n ? String(n) : '';
   const t = quedan(E.cant[i], grupos()[i]);
   document.querySelectorAll(`[data-cant="${i}"]`).forEach(x => { if (x !== quien) x.value = E.cant[i] || (x.type === 'range' ? 0 : ''); });
   const m = document.querySelector(`[data-stock="${i}"]`);
-  m.textContent = t; m.style.color = t.startsWith('Sin') ? '' : '#4a5a52';
+  m.textContent = t; m.style.color = t.startsWith('No alcanza') ? '' : '#4a5a52';
   m.closest('.proc').classList.toggle('sale', n > 0);
 }
 const grupos = () => (CACHE.inventario || []).filter(x => String(x.coche) === String(E.coche)).sort((a, b) => b.dias - a.dias);   // lo más antiguo primero
@@ -410,10 +410,13 @@ function dibujarEgreso() {
   const coches = [...new Set((CACHE.inventario || []).map(x => String(x.coche)))];
   if (!coches.length) { $('#cont').innerHTML = '<div class="empty">No hay flor aceptada para egresar</div>'; return; }
   $('#cont').innerHTML = `<form class="card" id="fegreso"><label class="t">¿De qué coche sale?</label>${chips('coche_eg', coches, E.coche)}
-    ${E.coche ? grupos().map((g, i) => `<div class="proc"><label class="t">${esc(g.tinte)} <span class="tag ok">${enRamos(g) ? rm(hayDe(g)) : fi(hayDe(g)) + ' tallos'} ${hayDe(g) === 1 ? 'disponible' : 'disponibles'}</span> <span class="pequeno">${posicion(g)} ${enRamos(g) ? fi(g.tallos) + ' tallos · ' : ''}${esc(g.variedad)} · ${esc(g.gramaje) || 'sin gramaje'} · ${g.dias} días</span></label>
+    ${E.coche ? grupos().map((g, i) => `<div class="proc">
+      <div class="ptit"><b>${g.procona ? 'Procona ' + esc(g.procona) : 'Coche ' + esc(g.coche)}</b><span class="pequeno">${esc(g.piso)}</span></div>
+      <p class="pequeno" style="margin:2px 0 8px"><b>${esc(g.tinte)}</b> · ${esc(g.variedad)} · ${g.dias} ${g.dias === 1 ? 'día' : 'días'}</p>
+      <p class="hay">En esta procona hay <b>${enRamos(g) ? rm(hayDe(g)) : fi(hayDe(g)) + ' tallos'}</b></p>
+      <label class="t" style="margin-top:8px">${enRamos(g) ? 'Ramos' : 'Tallos'} que salen de esta procona</label>
       <div class="paso"><button type="button" class="btn sec" data-a="paso" data-v="${i}" data-d="-${pasoDe(g)}">−</button><input data-cant="${i}" inputmode="numeric" placeholder="0" value="${E.cant[i] || ''}"><button type="button" class="btn sec" data-a="paso" data-v="${i}" data-d="${pasoDe(g)}">+</button></div>
-      <input type="range" class="barra" data-cant="${i}" min="0" max="${hayDe(g)}" step="1" value="${Math.min(Number(E.cant[i] || 0), hayDe(g))}">
-      <div class="pie"><span class="err" data-stock="${i}" ${colorQuedan(quedan(E.cant[i], g))}>${quedan(E.cant[i], g)}</span><span><button type="button" class="btn sec peq" data-a="cero" data-v="${i}">Nada</button> <button type="button" class="btn sec peq" data-a="todo" data-v="${i}">Todo</button></span></div></div>`).join('') : ''}
+      <div class="pie"><span class="err" data-stock="${i}" ${colorQuedan(quedan(E.cant[i], g))}>${quedan(E.cant[i], g)}</span><button type="button" class="btn sec peq" data-a="todo" data-v="${i}">Sacar todo</button></div></div>`).join('') : ''}
     <label class="t">Banda de destino</label>${combo(E, 'banda_destino', 'Escriba o elija la banda')}
     <label class="t">¿A dónde va?</label>${conOtro(E, 'destino', DESTINOS)}
     <label class="t">Cliente (opcional)</label>${combo(E, 'cliente_pedido', '🔍 Escriba el cliente')}

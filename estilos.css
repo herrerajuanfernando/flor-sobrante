@@ -114,3 +114,8 @@ td.n,th.n{text-align:right;white-space:nowrap}
 
 .pro.eleg,.muestra.eleg{background:var(--amarS);border:2px solid var(--amar);color:var(--amar)}
 .paso2{font-weight:700;color:var(--oscuro);margin:16px 4px 6px;font-size:15px}
+
+.ptit{display:flex;justify-content:space-between;align-items:baseline;font-size:20px;color:var(--oscuro)}
+.hay{margin:0;font-size:16px}
+.ptit span{margin-left:8px}
+.pie .btn{white-space:nowrap}
