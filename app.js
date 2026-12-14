@@ -22,8 +22,8 @@ let E = null;        // formulario de egreso
 let CACHE = {};      // últimas respuestas del servidor
 let CARGA = 0;       // descarta respuestas de pantallas que ya no se ven
 
-const CLAVES_PRUEBA = {saca: '0000'};
-const ROLES = {ing: 'registra', cf: 'saca'};
+const CLAVES_PRUEBA = {saca: '0000', control: '1111'};
+const ROLES = {ing: 'registra', ctl: 'control', cf: 'saca'};
 const rolActual = () => ROLES[S.modulo];
 /* ---------- Servidor (real o de prueba) ---------- */
 const almacenDemo = {
@@ -78,7 +78,7 @@ function toast(msg, cls = '') {
 }
 const LOGO = `<svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="1.6"><circle cx="16" cy="16" r="3"/><path d="M16 13c-2-5 0-9 0-9s2 4 0 9M19 16c5-2 9 0 9 0s-4 2-9 0M16 19c2 5 0 9 0 9s-2-4 0-9M13 16c-5 2-9 0-9 0s4-2 9 0M18 14c3-4 7-5 7-5s-1 4-5 7M18 18c4 3 5 7 5 7s-4-1-7-5M14 18c-3 4-7 5-7 5s1-4 5-7M14 14c-4-3-5-7-5-7s4 1 7 5"/></svg>`;
 function cabecera() {
-  const sub = !S.finca ? 'Cuarto frío' : 'Flor Sobrante · ' + {ing: 'ingreso (Bandas)', cf: 'recepción y egreso'}[S.modulo] + ' · ' + esc(S.finca);
+  const sub = !S.finca ? 'Cuarto frío' : 'Flor Sobrante · ' + {ing: 'ingreso (Bandas)', ctl: 'comprobación (Flor Control)', cf: 'recepción y egreso'}[S.modulo] + ' · ' + esc(S.finca);
   $('#hdr').innerHTML = `<div>${S.modulo ? '<button class="volver" data-a="volver">‹ Volver</button>' : ''}<div class="logo"><b>${LOGO}Florsani</b><small>FLORÍCOLA SAN ISIDRO LABRADOR</small></div><div class="sub">${sub}</div></div>
     <div class="usuario">${S.finca ? `👤 ${esc(S.nombre)}<br><button data-a="inicio">Salir</button><br>` : ''}${DEMO ? '<span class="red off">PRUEBA</span>' : ''}</div>`;
 }
@@ -158,14 +158,14 @@ async function cargarClientes() {
 function render() {
   CARGA++;
   cabecera();
-  if (S.finca) return {ing: vIngreso, cf: vCuartoFrio}[S.modulo]();
+  if (S.finca) return {ing: vIngreso, ctl: vControl, cf: vCuartoFrio}[S.modulo]();
   const opcion = (m, t, r) => `<button type="button" class="opcion ${S.modulo === m ? 'sel' : ''}" data-a="modulo" data-v="${m}"><b>${t}</b><span>Responsable: ${r}</span></button>`;
   $('#app').innerHTML = `<form class="card" id="fentrada"><h3>¿Qué va a registrar?</h3>
-    ${opcion('cajas', '📦 Cajas sin pistolear', 'Cuarto frío')}${opcion('ing', '🎨 Flor Sobrante · Ingreso', 'Bandas · registra el sobrante')}${opcion('cf', '🔒 Flor Sobrante · Recepción y egreso', 'Cuarto frío · saca el sobrante')}
+    ${opcion('cajas', '📦 Cajas sin pistolear', 'Cuarto frío')}${opcion('ing', '🎨 Flor Sobrante · Bandas (ingreso)', 'Bandas · registra el sobrante')}${opcion('ctl', '🔎 Flor Sobrante · Comprobación', 'Flor Control · comprueba lo que registró Bandas')}${opcion('cf', '🔒 Flor Sobrante · Recepción y egreso', 'Cuarto frío · acepta lo comprobado y saca')}
     ${S.modulo ? `<label class="t">Finca</label>${chips('finca', CATALOGOS.fincas, S.fincaSel)}
       <label class="t">Su nombre</label><input id="nombre" value="${esc(S.nombre)}" placeholder="Escriba su nombre y apellido" autocomplete="name">
-      ${S.modulo === 'cf' ? `<label class="t">Clave para sacar sobrante</label><input id="pin" type="password" inputmode="numeric" autocomplete="off">
-      ${DEMO ? `<p class="ayuda">Modo de prueba: ${CLAVES_PRUEBA.saca}</p>` : ''}` : ''}
+      ${S.modulo === 'cf' || S.modulo === 'ctl' ? `<label class="t">${S.modulo === 'ctl' ? 'Clave de Flor Control' : 'Clave para sacar sobrante'}</label><input id="pin" type="password" inputmode="numeric" autocomplete="off">
+      ${DEMO ? `<p class="ayuda">Modo de prueba: ${CLAVES_PRUEBA[rolActual()]}</p>` : ''}` : ''}
       <div class="err" id="err"></div><button class="btn" type="submit">Entrar</button>` : ''}</form>
     ${instalador ? '<button class="btn sec" data-a="instalar">📲 Instalar la app en este equipo</button>' : ''}`;
 }
@@ -196,7 +196,7 @@ function ocupadas() {
   if (!coche) return o;
   const sumar = x => { if (String(x.coche) === coche && x.procona) o[x.procona] = (o[x.procona] || 0) + Number(x.tallos); };
   (CACHE.inventario || []).forEach(sumar);                                          // aceptadas
-  (CACHE.hoy || []).filter(m => m.tipo === 'INGRESO' && m.estado === 'PENDIENTE').forEach(sumar);   // por aceptar
+  (CACHE.hoy || []).filter(m => m.tipo === 'INGRESO' && (m.estado === 'PENDIENTE' || m.estado === 'COMPROBADO')).forEach(sumar);   // por comprobar o por aceptar
   cola().filter(p => p.finca === S.finca).forEach(sumar);                            // sin enviar
   return o;
 }
@@ -347,16 +347,27 @@ function vCuartoFrio() {
   else if (S.tab === 'egreso') pintarEgreso();
   else verInventarioOHoy();
 }
+/* Flor Control («Por comprobar») y cuarto frío («Por aceptar») usan la misma pantalla con textos y acciones distintos. */
+const PASO = () => S.modulo === 'ctl'
+  ? {lista: 'porComprobar', ok: 'comprobar', coche: 'comprobarCoche', btn: 'Comprobar', todo: 'Comprobar todo el coche', ando: 'Comprobando', hecho: 'Comprobado', ya: 'comprobar', vacio: 'No hay ingresos por comprobar'}
+  : {lista: 'porAceptar', ok: 'aceptar', coche: 'aceptarCoche', btn: 'Aceptar', todo: 'Aceptar todo el coche', ando: 'Aceptando', hecho: 'Aceptado', ya: 'aceptar', vacio: 'No hay ingresos por aceptar (los trae Flor Control ya comprobados)'};
+const enPorRevisar = () => (S.modulo === 'cf' || S.modulo === 'ctl') && S.tab === 'aceptar';
+function vControl() {
+  S.tab = S.tab || 'aceptar';
+  $('#app').innerHTML = `${pestanas([['aceptar', 'Por comprobar'], ['inventario', 'Inventario'], ['hoy', 'Hoy']])}<div id="cont"></div>`;
+  if (S.tab === 'aceptar') pintarPorRevisar(); else verInventarioOHoy();
+}
 async function pintarPorRevisar() {
-  const mia = CARGA;
+  const mia = CARGA, P = PASO();
   $('#cont').innerHTML = '<div class="empty">Cargando…</div>';
-  const r = await traer('porAceptar', 'lotes');
+  const r = await traer(P.lista, 'lotes');
   if (mia !== CARGA) return;
   const l = r.ok ? r.lotes : [];
   const tarjeta = x => `<div class="card">
     <h3>Coche ${esc(x.coche)} ${posicion(x)} · ${esc(x.tinte)} · ${x.ramos ? rm(x.ramos) + ' · ' : ''}${fi(x.tallos)} tallos</h3>
     <p class="pequeno">${x.cliente_pedido ? 'Cliente: ' + esc(x.cliente_pedido) + '<br>' : ''}${esc(x.variedad)} ${esc(x.largo)} cm · gramaje ${esc(x.gramaje) || '—'} · ${esc(x.empaque) || 'sin empaque'}${x.ramos ? ' · ' + fi(Math.round(x.tallos / x.ramos)) + ' tallos por ramo' : ''}<br>Banda ${esc(x.banda_origen)} · ${x.motivo && x.motivo !== 'Sobrante' ? esc(x.motivo) + ' · ' : ''}${esc(x.responsable)} · ${esc(String(x.ts_servidor).slice(0, 16))}${x.obs ? '<br>' + esc(x.obs) : ''}</p>
-    <div class="fila"><button class="btn" data-a="aceptar" data-v="${esc(x.id)}" data-info="${x.ramos ? rm(x.ramos) + ' · ' : ''}${fi(x.tallos)} tallos">Aceptar</button><button class="btn sec" data-a="pedirRechazo">Rechazar</button></div>
+    ${x.comprobado_por ? `<p class="pequeno">✔ Comprobado por ${esc(x.comprobado_por)} · ${esc(String(x.comprobado_ts).slice(0, 16))}</p>` : ''}
+    <div class="fila"><button class="btn" data-a="${P.ok}" data-v="${esc(x.id)}" data-info="${x.ramos ? rm(x.ramos) + ' · ' : ''}${fi(x.tallos)} tallos">${P.btn}</button><button class="btn sec" data-a="pedirRechazo">Rechazar</button></div>
     <div class="oculto rechazo"><label class="t">¿Por qué se rechaza?</label><input placeholder="Ej. conteo no coincide">
       <button class="btn" data-a="rechazar" data-v="${esc(x.id)}">Confirmar rechazo</button></div></div>`;
   const coches = {};
@@ -364,11 +375,11 @@ async function pintarPorRevisar() {
   const bloque = ([coche, lotes]) => {
     lotes.sort((a, b) => Number(a.procona) - Number(b.procona));
     const total = lotes.reduce((s, x) => s + Number(x.tallos), 0), ramosT = lotes.reduce((s, x) => s + (Number(x.ramos) || 0), 0);
-    return (lotes.length > 1 ? `<div class="card"><h3>Coche ${esc(coche)} · ${lotes.length} por aceptar · ${ramosT ? rm(ramosT) + ' · ' : ''}${fi(total)} tallos</h3>
-      <button class="btn" data-a="aceptarCoche" data-v="${esc(coche)}">Aceptar todo el coche ${esc(coche)}</button></div>` : '') + lotes.map(tarjeta).join('');
+    return (lotes.length > 1 ? `<div class="card"><h3>Coche ${esc(coche)} · ${lotes.length} por ${P.ya} · ${ramosT ? rm(ramosT) + ' · ' : ''}${fi(total)} tallos</h3>
+      <button class="btn" data-a="${P.coche}" data-v="${esc(coche)}">${P.todo} ${esc(coche)}</button></div>` : '') + lotes.map(tarjeta).join('');
   };
-  $('#cont').innerHTML = avisoCopia(r, 'porAceptar') + (l.length ? Object.entries(coches).map(bloque).join('')
-    : (r.ok ? '<div class="empty">No hay ingresos por aceptar</div>' : '')) + (r.ok ? '<button class="btn sec" data-a="refrescar">Actualizar</button>' : '');
+  $('#cont').innerHTML = avisoCopia(r, P.lista) + (l.length ? Object.entries(coches).map(bloque).join('')
+    : (r.ok ? `<div class="empty">${P.vacio}</div>` : '')) + (r.ok ? '<button class="btn sec" data-a="refrescar">Actualizar</button>' : '');
 }
 
 /* Un egreso sin confirmación se guarda con su op_id y se reenvía igual: así nunca descuenta dos veces. */
@@ -484,19 +495,19 @@ document.addEventListener('click', async ev => {
   else if (a === 'limpiarSel') { F.sel = {}; pintarCoche(); }
   else if (a === 'agregar') agregarElegidas();
   else if (a === 'vaciar') { if (confirm('¿Quitar todo lo agregado al coche?')) { F.lleno = {}; pintarCoche(); } }
-  else if (a === 'aceptarCoche') {
-    const lotes = (CACHE.porAceptar || []).filter(x => String(x.coche) === v);
-    if (!lotes.length || !confirm(`¿Aceptar los ${lotes.length} ingresos del coche ${v}?`)) return;
+  else if (a === 'aceptarCoche' || a === 'comprobarCoche') {
+    const P = PASO(), lotes = (CACHE[P.lista] || []).filter(x => String(x.coche) === v);
+    if (!lotes.length || !confirm(`¿${P.btn} los ${lotes.length} ingresos del coche ${v}?`)) return;
     document.querySelectorAll('#cont button').forEach(x => { x.disabled = true; });
     let n = 0, error = '', rT = 0, tT = 0;
     for (const x of lotes) {
-      b.textContent = `Aceptando ${n + 1} de ${lotes.length}…`;
-      const r = await api(conSesion({accion: 'aceptar', id: x.id}));
+      b.textContent = `${P.ando} ${n + 1} de ${lotes.length}…`;
+      const r = await api(conSesion({accion: P.ok, id: x.id}));
       if (!r.ok) { error = r.error; break; }
       n++; rT += Number(x.ramos) || 0; tT += Number(x.tallos);
     }
-    toast(error ? `Se aceptaron ${n} de ${lotes.length}. ${error}` : `Coche ${v} aceptado: ${rT ? rm(rT) + ' · ' : ''}${fi(tT)} tallos`, error ? 'bad' : 'ok');
-    if (S.modulo === 'cf' && S.tab === 'aceptar') render();
+    toast(error ? `Van ${n} de ${lotes.length}. ${error}` : `Coche ${v}: ${P.hecho.toLowerCase()} ${rT ? rm(rT) + ' · ' : ''}${fi(tT)} tallos`, error ? 'bad' : 'ok');
+    if (enPorRevisar()) render();
   }
   else if (a === 'paso') { const hay = hayDe(grupos()[v]); poner(v, Math.max(0, Math.min(hay, Number(E.cant[v] || 0) + Number(b.dataset.d)))); }
   else if (a === 'cero') poner(v, 0);
@@ -512,7 +523,7 @@ document.addEventListener('click', async ev => {
     delete CACHE.hoy; delete CACHE.inventario; E = null;
     if (S.modulo === 'cf' && S.tab === 'hoy') render();
   }
-  else if (a === 'aceptar' || a === 'rechazar') {
+  else if (a === 'aceptar' || a === 'comprobar' || a === 'rechazar') {
     const extra = {accion: a, id: v};
     if (a === 'rechazar') {
       extra.motivo_rechazo = b.parentElement.querySelector('input').value.trim();
@@ -520,8 +531,8 @@ document.addEventListener('click', async ev => {
     }
     b.disabled = true;
     const r = await api(conSesion(extra));
-    toast(r.ok ? (a === 'aceptar' ? 'Aceptado: ' + (b.dataset.info || '') : 'Rechazado') : r.error, r.ok ? 'ok' : 'bad');
-    if (S.modulo === 'cf' && S.tab === 'aceptar') render();
+    toast(r.ok ? (a === 'aceptar' ? 'Aceptado: ' + (b.dataset.info || '') : a === 'comprobar' ? 'Comprobado: ' + (b.dataset.info || '') : 'Rechazado') : r.error, r.ok ? 'ok' : 'bad');
+    if (enPorRevisar()) render();
   }
 });
 
@@ -555,11 +566,11 @@ document.addEventListener('submit', async ev => {
     if (!S.fincaSel) return err('Elige la finca');
     if (!S.nombre) return err('Escribe tu nombre');
     Q = {}; S.pin = '';
-    if (S.modulo === 'cf') {                                  // Bandas entra sin clave
+    if (S.modulo === 'cf' || S.modulo === 'ctl') {            // Bandas entra sin clave
       const pin = $('#pin').value, boton = ev.target.querySelector('[type=submit]');
       if (!pin) return err('Escribe la clave');
       boton.disabled = true;
-      const r = await api({accion: 'validarPin', rol: 'saca', pin});
+      const r = await api({accion: 'validarPin', rol: rolActual(), pin});
       boton.disabled = false;
       if (!r.ok) return err(r.error);
       S.pin = pin;

@@ -3,11 +3,13 @@
 var Logica = (function () {
   var COLUMNAS = ['id', 'op_id', 'tipo', 'lote_id', 'estado', 'fecha_ingreso', 'ts_celular', 'ts_servidor', 'finca', 'coche', 'piso', 'procona',
     'producto', 'variedad', 'largo', 'tinte', 'gramaje', 'empaque', 'ramos', 'tallos', 'banda_origen', 'motivo', 'banda_destino', 'destino',
-    'cliente_pedido', 'responsable', 'revisado_por', 'revisado_ts', 'obs'];
+    'cliente_pedido', 'responsable', 'revisado_por', 'revisado_ts', 'obs', 'comprobado_por', 'comprobado_ts'];
   var DIAS_POR_VENCER = 2, DIAS_VENCIDO = 3;
-  // Dos usuarios: "registra" (Bandas, SIN clave: anota el sobrante) y "saca" (cuarto frío, CON clave: acepta, rechaza y egresa).
-  // null = lo pueden ver los dos.
-  var ROL = {ingresar: 'registra', porAceptar: 'saca', aceptar: 'saca', rechazar: 'saca', egresar: 'saca', anularEgreso: 'saca', validarPin: null, hoy: null, inventario: null, clientes: null};
+  // Tres usuarios: "registra" (Bandas, SIN clave: anota el sobrante), "control" (Flor Control, CON clave: comprueba o rechaza lo que anotó Bandas)
+  // y "saca" (cuarto frío, CON clave: acepta lo ya comprobado, rechaza, egresa). Flujo: PENDIENTE → COMPROBADO → ACEPTADO.
+  // null = lo puede ver cualquiera de los tres; una lista = lo pueden hacer varios roles.
+  var ROL = {ingresar: 'registra', porComprobar: 'control', comprobar: 'control', porAceptar: 'saca', aceptar: 'saca', rechazar: ['control', 'saca'],
+    egresar: 'saca', anularEgreso: 'saca', validarPin: null, hoy: null, inventario: null, clientes: null};
 
   function Rechazo(codigo, mensaje) { this.codigo = codigo; this.message = mensaje; }
   function falla(codigo, mensaje) { throw new Rechazo(codigo, mensaje); }
@@ -80,13 +82,18 @@ var Logica = (function () {
 
     hoy: function (d, alm, ctx) {
       var finca = obligatorio(d.finca, 'finca');
-      return {movimientos: alm.leer().filter(function (f) { return f.finca === finca && (String(f.ts_servidor).slice(0, 10) === ctx.hoy || String(f.revisado_ts).slice(0, 10) === ctx.hoy); }).reverse()};
+      return {movimientos: alm.leer().filter(function (f) { return f.finca === finca && (String(f.ts_servidor).slice(0, 10) === ctx.hoy || String(f.comprobado_ts).slice(0, 10) === ctx.hoy || String(f.revisado_ts).slice(0, 10) === ctx.hoy); }).reverse()};
     },
 
-    porAceptar: function (d, alm) {
+    // Flor Control ve lo recién anotado por Bandas; cuarto frío solo ve lo que Flor Control ya comprobó.
+    porComprobar: function (d, alm) {
       return {lotes: alm.leer().filter(function (f) { return f.finca === d.finca && f.tipo === 'INGRESO' && f.estado === 'PENDIENTE'; })};
     },
+    porAceptar: function (d, alm) {
+      return {lotes: alm.leer().filter(function (f) { return f.finca === d.finca && f.tipo === 'INGRESO' && f.estado === 'COMPROBADO'; })};
+    },
 
+    comprobar: function (d, alm, ctx) { return revisar(d, alm, ctx, 'COMPROBADO'); },
     aceptar: function (d, alm, ctx) { return revisar(d, alm, ctx, 'ACEPTADO'); },
     rechazar: function (d, alm, ctx) { return revisar(d, alm, ctx, 'RECHAZADO'); },
 
@@ -141,9 +148,14 @@ var Logica = (function () {
     var f = alm.leer().filter(function (x) { return x.id === id && x.tipo === 'INGRESO'; })[0];
     if (!f) falla('NO_EXISTE', 'Ese ingreso no existe');
     if (f.estado === estado) return {repetido: true};
-    if (f.estado !== 'PENDIENTE') falla('ESTADO', 'Ese ingreso ya está ' + f.estado.toLowerCase());
-    var cambios = {estado: estado, revisado_por: obligatorio(d.responsable, 'nombre'), revisado_ts: ctx.ahora};
-    if (estado === 'RECHAZADO') cambios.obs = [f.obs, 'Rechazado: ' + obligatorio(d.motivo_rechazo, 'motivo del rechazo')].filter(Boolean).join(' | ');
+    // Cada paso solo se da desde su estado: comprobar desde PENDIENTE, aceptar desde COMPROBADO,
+    // rechazar: Flor Control desde PENDIENTE y cuarto frío desde COMPROBADO.
+    var rol = d.rol, desde = estado === 'COMPROBADO' ? 'PENDIENTE' : estado === 'ACEPTADO' ? 'COMPROBADO' : rol === 'control' ? 'PENDIENTE' : 'COMPROBADO';
+    if (f.estado !== desde) falla('ESTADO', 'Ese ingreso está ' + f.estado.toLowerCase() + (f.estado === 'PENDIENTE' ? ': falta que Flor Control lo compruebe' : ''));
+    var persona = obligatorio(d.responsable, 'nombre'), cambios;
+    if (estado === 'COMPROBADO') cambios = {estado: estado, comprobado_por: persona, comprobado_ts: ctx.ahora};
+    else cambios = {estado: estado, revisado_por: persona, revisado_ts: ctx.ahora};
+    if (estado === 'RECHAZADO') cambios.obs = [f.obs, 'Rechazado por ' + (rol === 'control' ? 'Flor Control' : 'cuarto frío') + ': ' + obligatorio(d.motivo_rechazo, 'motivo del rechazo')].filter(Boolean).join(' | ');
     alm.actualizar(id, cambios);
     return {};
   }
@@ -153,9 +165,11 @@ var Logica = (function () {
     try {
       var a = pedido && pedido.accion;
       if (!Object.prototype.hasOwnProperty.call(acciones, a)) falla('ACCION', 'Acción desconocida');
-      var rol = ROL[a] || pedido.rol;
-      if (rol !== 'registra' && rol !== 'saca') falla('PIN', 'Falta indicar el usuario');
-      if (rol === 'saca') {
+      var permitido = ROL[a], rol = pedido.rol;
+      if (typeof permitido === 'string') rol = permitido;                                   // la acción pertenece a un solo rol
+      else if (permitido && permitido.indexOf(rol) < 0) falla('PIN', 'Ese usuario no puede hacer esto');   // lista de roles
+      if (rol !== 'registra' && rol !== 'saca' && rol !== 'control') falla('PIN', 'Falta indicar el usuario');
+      if (rol === 'saca' || rol === 'control') {
         var r = ctx.claveValida(String(pedido.pin || ''), rol);
         if (r === 'BLOQUEADA') falla('PIN', 'Demasiados intentos con clave incorrecta. Espera 10 minutos.');
         if (r !== 'OK') falla('PIN', 'Clave incorrecta');
@@ -188,12 +202,13 @@ var Logica = (function () {
       ['Tallos por vencer (2 días)', suma(inv, 'porVencer')],
       ['Ingresos del día (tallos)', suma(vivos.filter(function (f) { return f.tipo === 'INGRESO'; }))],
       ['Ingresos rechazados del día (tallos)', suma(delDia.filter(function (f) { return f.estado === 'RECHAZADO'; }))],
-      ['Ingresos sin aceptar (tallos)', suma(filas.filter(function (f) { return f.tipo === 'INGRESO' && f.estado === 'PENDIENTE'; }))]
+      ['Ingresos sin comprobar (tallos)', suma(filas.filter(function (f) { return f.tipo === 'INGRESO' && f.estado === 'PENDIENTE'; }))],
+      ['Ingresos comprobados sin aceptar (tallos)', suma(filas.filter(function (f) { return f.tipo === 'INGRESO' && f.estado === 'COMPROBADO'; }))]
     ].concat(Object.keys(egresos).sort().map(function (k) { return ['Egresos del día · ' + k, egresos[k]]; }));
     var hojaInv = [['Finca', 'Coche', 'Piso', 'Procona', 'Variedad', 'Largo', 'Tinte', 'Gramaje', 'Tallos', 'Días en CF']]
       .concat(inv.map(function (x) { return [x.finca, x.coche, x.piso, x.procona, x.variedad, x.largo, x.tinte, x.gramaje, x.tallos, x.dias]; }));
     var cols = ['ts_servidor', 'tipo', 'estado', 'finca', 'responsable', 'coche', 'piso', 'procona', 'variedad', 'tinte', 'gramaje', 'empaque', 'ramos', 'tallos',
-      'banda_origen', 'motivo', 'banda_destino', 'destino', 'cliente_pedido', 'revisado_por', 'revisado_ts', 'obs'];
+      'banda_origen', 'motivo', 'banda_destino', 'destino', 'cliente_pedido', 'comprobado_por', 'comprobado_ts', 'revisado_por', 'revisado_ts', 'obs'];
     var hojaMov = [cols].concat(delDia.map(function (f) { return cols.map(function (c) { return f[c]; }); }));
     return {nombre: 'flor_sobrante_' + fecha, resumen: resumen, hojas: [{nombre: 'Resumen', filas: resumen}, {nombre: 'Inventario', filas: hojaInv}, {nombre: 'Movimientos del día', filas: hojaMov}]};
   }
